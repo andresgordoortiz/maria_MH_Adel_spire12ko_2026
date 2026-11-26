@@ -72,5 +72,5 @@ rbp_box_tests <- function(df) {
       else NA_real_,
     y=max(score)*1.1+.5,.groups='drop') %>% mutate(
       label=case_when(is.na(pvalue)~'NA',pvalue<.0001~'****',pvalue<.001~'***',
-        pvalue<.01~'**',pvalue<.05~'*',TRUE~'ns'))
+        pvalue<.01~'**',pvalue<.05~'*',TRUE~'N.S.'))
 }

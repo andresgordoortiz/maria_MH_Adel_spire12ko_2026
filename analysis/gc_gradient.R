@@ -169,12 +169,13 @@ for (kind in c('EX', 'IR')) {
         se = sd(GC) / sqrt(n()), n = n(), .groups = 'drop')
       write_table(agg, paste('GC_gradient', kind, level, view, sep = '_'))
       colors <- c(direction_colors, differential = '#222222')
+      labels <- c(direction_labels, differential = 'Differential')
       save_plot(ggplot(agg, aes(bin, mean_GC, color = category, fill = category)) +
         geom_ribbon(aes(ymin = mean_GC - 1.96 * se, ymax = mean_GC + 1.96 * se), alpha = .15, color = NA) +
         geom_line(linewidth = .6) + facet_grid(~region, scales = 'free_x', space = 'free_x') +
-        scale_color_manual(values = colors) + scale_fill_manual(values = colors) +
+        scale_color_manual(values = colors, labels = labels) + scale_fill_manual(values = colors, labels = labels) +
         labs(x = "Proportional bins along the 5′ → 3′ sequence", y = 'GC (%)',
-          title = paste(kind, 'GC sequence gradient'), subtitle = paste(level, 'layout; mean ±1.96 SE; ndiff capped at 1,500')) +
+          title = paste(kind, 'GC sequence gradient'), subtitle = paste(level, 'layout · Mean ±1.96 SE · N.S. capped at 1,500')) +
         theme(axis.text.x = element_blank(), axis.ticks.x = element_blank()),
         paste('Supplement_GC_gradient', kind, level, view, sep = '_'), 11, 4)
     }

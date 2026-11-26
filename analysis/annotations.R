@@ -19,8 +19,9 @@ for (kind in c('EX', 'IR')) for (feature in c('TARGET_LENGTH', 'TARGET_GC', 'C1_
   }
   plot <- ggplot(df, aes(direction, .data[[feature]], fill = direction)) + geom_boxplot(outlier.shape = NA, width = .6) +
     stat_summary(fun = mean, geom = 'point', shape = 18, size = 2) +
-    scale_fill_manual(values = direction_colors) + labs(x = NULL, y = if (grepl('GC', feature)) 'GC (%)' else 'Length (nt)',
-      title = paste(kind, gsub('_', ' ', feature)), subtitle = 'Wilcoxon tests use all values; ndiff background capped at 10,000 (seed 42)')
+    scale_x_discrete(labels = direction_labels) + scale_fill_manual(values = direction_colors, guide = 'none') +
+    labs(x = NULL, y = if (grepl('GC', feature)) 'GC (%)' else 'Length (nt)',
+      title = paste(kind, gsub('_', ' ', feature)), subtitle = 'Wilcoxon tests use all plotted values. N.S. background capped at 10,000 (seed 42)')
   if (feature == 'TARGET_LENGTH') plot <- plot + scale_y_log10()
   save_plot(plot, paste0('Supplement_VAST_', kind, '_', feature), 7, 4.5)
 }

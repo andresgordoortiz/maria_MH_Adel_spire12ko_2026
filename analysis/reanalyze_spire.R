@@ -76,7 +76,7 @@ write_table(bind_rows(lapply(list(historical=old,FASTQ=new),function(x)
   x %>% count(event_type,direction)),.id='dataset'), 'splicing_counts_by_type')
 save_plot(ggplot(common,aes(100*deltapsi_old,100*deltapsi_new,color=change))+
   geom_point(size=.5,alpha=.5)+geom_hline(yintercept=0,color='grey60')+
-  geom_vline(xintercept=0,color='grey60')+labs(x='Historical fitted delta PSI (pp)',y='New fitted delta PSI (pp)',
+  geom_vline(xintercept=0,color='grey60')+labs(x='Historical fitted ΔPSI (%)',y='New fitted ΔPSI (%)',
     title='Differential splicing before and after reprocessing',color=NULL), 'Old_new_splicing',9,6)
 
 plot_pca <- function(m,name,title) {
@@ -113,8 +113,9 @@ write_table(data.frame(gene_id=vst$gene_id[top]),'Expression_PCA_features')
 plot_pca(v[top,],'Expression_PCA','SPIRE expression PCA: 500 variable VST genes, Spire1/2 excluded')
 save_plot(ggplot(dge,aes(log2FoldChange,-log10(pmax(padj,1e-300)),color=selected))+
   geom_point(size=.7,alpha=.5,na.rm=TRUE)+geom_hline(yintercept=-log10(.05),linetype='dashed')+
-  scale_color_manual(values=c('FALSE'='grey65','TRUE'=condition_colors[['DKO']]))+
-  labs(x='Exported log2 fold change (DKO / Cont)',y='−log10 adjusted p',color='padj ≤0.05',title='New SPIRE differential expression'),
+  scale_color_manual(values=c('FALSE'='grey65','TRUE'=condition_colors[['DKO']]),
+    labels=c('FALSE'='Not Significant','TRUE'='Significant'))+
+  labs(x='Exported log2 fold change (DKO / Cont)',y='−log10 adjusted p',color='BH-adjusted P ≤0.05',title='New SPIRE differential expression'),
   'DGE_volcano',9,6)
 norm_path <- file.path(dge_dir,'processed_abundance/rnaseq/all.normalised_counts.tsv')
 norm <- as.data.frame(fread(norm_path)); stopifnot(!anyDuplicated(norm$gene_id))

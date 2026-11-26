@@ -44,7 +44,7 @@ for (cutoff in c(10,20)) for (kind in c('all','EX','IR','Alt5','Alt3','exclude_c
  p <- project(m[rows,,drop=FALSE],z)
  sens[[length(sens)+1L]] <- data.frame(min_anchor_delta_pp=cutoff,event_subset=kind,marker_genes=nrow(z),
  Cont_c_score=median(p[,3]),DKO_c_score=median(p[,6]),Cont_c_KO_vote=mean(p[,3]>.5),DKO_c_KO_vote=mean(p[,6]>.5))
- if(kind=='all')for (j in c(3,6))plot_scores[[length(plot_scores)+1L]]<-data.frame(sample=labels[j],score=p[,j],cutoff=paste0('Anchor difference ≥',cutoff,' pp'))
+ if(kind=='all')for (j in c(3,6))plot_scores[[length(plot_scores)+1L]]<-data.frame(sample=labels[j],score=p[,j],cutoff=paste0('Anchor difference ≥',cutoff,'%'))
 }
 write_table(bind_rows(sens),'anchor_marker_sensitivity')
 ps <- bind_rows(plot_scores)

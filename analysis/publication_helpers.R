@@ -18,22 +18,6 @@ psi_sensitivity <- function(a, b, fitted_delta) {
       apply(b, 1, min) > apply(a, 1, max), apply(b, 1, max) < apply(a, 1, min)))
 }
 
-degree_matched_overlap <- function(spire_selected, fmn2_selected, tested_events, iterations = 10000L) {
-  stopifnot(is.logical(spire_selected), is.logical(fmn2_selected),
-    length(spire_selected) == length(fmn2_selected), length(tested_events) == length(spire_selected),
-    !anyNA(c(spire_selected, fmn2_selected)), all(is.finite(tested_events) & tested_events >= 1),
-    iterations >= 1)
-  strata <- split(seq_along(tested_events), floor(log2(tested_events)))
-  set.seed(42)
-  null <- replicate(iterations, sum(vapply(strata, function(ix) {
-    n <- sum(fmn2_selected[ix])
-    sum(spire_selected[ix[sample.int(length(ix), n)]])
-  }, integer(1))))
-  observed <- sum(spire_selected & fmn2_selected)
-  list(observed = observed, null = null, expected = mean(null),
-    pvalue = (1 + sum(null >= observed)) / (iterations + 1))
-}
-
 sequence_gc <- function(x) {
   stopifnot(is.character(x), !anyNA(x))
   clean <- gsub('[^ACGT]', '', toupper(x))
@@ -41,12 +25,22 @@ sequence_gc <- function(x) {
   (nchar(clean) - nchar(gsub('[GC]', '', clean))) / nchar(clean)
 }
 
+# Filter the flattened term memberships once while retaining empty term levels.
+restrict_go_sets <- function(sets, genes) {
+  ids <- unlist(sets, use.names = FALSE)
+  term <- rep.int(seq_along(sets), lengths(sets))
+  keep <- ids %in% genes
+  split(ids[keep], factor(term[keep], levels = seq_along(sets), labels = names(sets)))
+}
+
 go_counts <- function(universe, query, sets) {
   stopifnot(!anyDuplicated(universe), !anyDuplicated(query), all(query %in% universe),
     length(universe) > length(query), length(query) > 0, !anyDuplicated(names(sets)))
-  sets <- lapply(sets, intersect, universe)
-  n <- lengths(sets); k <- lengths(lapply(sets, intersect, query))
+  sets <- restrict_go_sets(lapply(sets, unique), universe)
+  drivers <- restrict_go_sets(sets, query)
+  n <- lengths(sets); k <- lengths(drivers)
   data.frame(ID = names(sets), universe_genes = length(universe), query_genes = length(query),
+    geneID = vapply(drivers, paste, collapse = '/', FUN.VALUE = character(1)),
     background_term_genes = n, Count = k, expected = length(query)*n/length(universe),
     FoldEnrichment = (k/length(query))/(n/length(universe)),
     pvalue = phyper(k-1, n, length(universe)-n, length(query), lower.tail = FALSE))

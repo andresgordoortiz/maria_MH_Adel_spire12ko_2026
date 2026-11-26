@@ -1,6 +1,7 @@
 # Okabe–Ito categories; Cividis magnitudes; blue–neutral–orange signed effects.
 dataset_colors <- c(spire = '#CC79A7', fmn2 = '#009E73')
 direction_colors <- c(up = '#D55E00', down = '#0072B2', ndiff = '#B3B3B3')
+direction_labels <- c(up = 'Increased', down = 'Decreased', ndiff = 'Not Significant')
 condition_colors <- c(Cont = '#777777', Het = '#777777', DKO = '#222222', KO = '#222222')
 signed_colors <- c(direction_colors['down'], neutral = '#F7F7F7', direction_colors['up'])
 sequential_palette <- 'cividis'

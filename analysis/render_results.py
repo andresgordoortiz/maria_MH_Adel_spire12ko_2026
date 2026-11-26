@@ -1,10 +1,11 @@
-"""Render the current figure galleries from the checked publication manifest."""
+"""Link to the active publication and render the archived group galleries."""
 import csv
 from html import escape
 import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+GALLERY = ROOT / 'legacy/figure_gallery'
 GROUPS = {
     '01_SPIRE': 'SPIRE corregido', '02_FMN2': 'FMN2',
     '03_COMPARACION': 'SPIRE frente a FMN2', '04_RBP': 'Motivos RBP',
@@ -54,34 +55,27 @@ def page_start(title):
 
 
 def main():
-    rows = list(csv.DictReader((ROOT / 'results/figures_manifest.csv').open()))
+    page = ROOT / 'results/index.html'
+    story = ROOT / 'results/SPIRE/index.html'
+    assert story.is_file()
+    target = url(story, page)
+    page.write_text(f'<!doctype html><html lang="en"><meta charset="utf-8">'
+                    f'<meta http-equiv="refresh" content="0; url={target}">'
+                    f'<title>Spire mutant oocytes</title><a href="{target}">'
+                    f'Browse the Spire publication figures</a></html>\n')
+    if not (GALLERY / 'figures_manifest.csv').is_file():
+        return
+    rows = list(csv.DictReader((GALLERY / 'figures_manifest.csv').open()))
     assert rows and len({r['png'] for r in rows}) == len(rows)
     for row in rows:
         assert row['group'] in GROUPS
         for kind in ('png', 'pdf'):
             path = (ROOT / row[kind]).resolve()
-            assert path.is_relative_to((ROOT / 'results').resolve()) and path.is_file(), path
-    principal = [r for r in rows if r['section'] == 'principales']
-    page = ROOT / 'results/index.html'
-    parts = [page_start('Figuras actuales · SPIRE y FMN2'),
-        '<p class="note"><strong>Versión correcta: SPIRE Cont_1/2/7 frente a DKO_4/5/6.</strong> Todas las figuras de esta carpeta pertenecen al análisis actual. Las versiones anteriores están archivadas fuera de results.</p>',
-        '<p>Empieza por las figuras principales de abajo. Cada imagen abre el PNG completo; el enlace PDF sirve para guardar o compartir. Los paneles individuales y las complementarias están en la galería de cada grupo.</p>',
-        '<nav>' + ''.join(f'<a href="#{g}">{escape(t)}</a>' for g, t in GROUPS.items()) + '</nav>']
-    if (ROOT / 'results/publication/PACKAGE_COMPLETE').is_file():
-        parts.insert(1, '<p class="note"><a href="publication/index.html"><strong>Figuras finales para el manuscrito</strong></a>: dos principales, cuatro suplementarias, métodos, resultados y tablas S1–S8.</p>')
+            assert path.is_relative_to(GALLERY.resolve()) and path.is_file(), path
     for group, title in GROUPS.items():
-        selected = [r for r in principal if r['group'] == group]
-        if group == '05_CONTROLES':
-            selected = [r for r in rows if r['figure'] in ('Expression_PCA','Splicing_PCA','Target_exon_support')]
-        parts.append(f'<section id="{group}"><h2>{escape(title)}</h2><p><a href="{group}/index.html">Ver todas las figuras de este grupo</a></p><div class="gallery">')
-        parts.extend(card(r, page) for r in selected)
-        parts.append('</div></section>')
-    parts.append('<footer><p>GO y motivos RBP: resultados exploratorios; consultar los límites de interpretación.</p><p><a href="../docs/CONCLUSIONS.md">Conclusiones finales</a> · <a href="../reports/index.html">Informes completos y tablas</a> · <a href="figures_manifest.csv">Listado de figuras actuales</a></p></footer></html>')
-    page.write_text('\n'.join(parts))
-    for group, title in GROUPS.items():
-        page = ROOT / 'results' / group / 'index.html'
+        page = GALLERY / group / 'index.html'
         selected = [r for r in rows if r['group'] == group]
-        parts = [page_start(title), '<p><a href="../index.html">Volver a las figuras principales</a></p><p>Todas estas figuras son actuales. Los paneles individuales desglosan las figuras completas; las complementarias amplían el análisis.</p>']
+        parts = [page_start(title), '<p><a href="../../../results/index.html">Figuras de publicación de SPIRE</a></p><p>Galería de análisis previos. El resumen enlaza los datos y figuras de referencia.</p>']
         sections = sorted({r['section'] for r in selected}, key=lambda x: (x != 'principales', x))
         for section in sections:
             figures = [r for r in selected if r['section'] == section]
@@ -90,10 +84,10 @@ def main():
             if section == 'principales':
                 parts.append('<h2>Principales</h2>' + block)
             else:
-                parts.append(f'<details><summary>{escape(title2)} ({len(figures)} figuras actuales)</summary>{block}</details>')
+                parts.append(f'<details><summary>{escape(title2)} ({len(figures)} figuras)</summary>{block}</details>')
         parts.append('</html>')
         page.write_text('\n'.join(parts))
-    print(f'Published {len(principal)} principal figures and {len(rows)} total current PNG/PDF pairs.')
+    print(f'Linked the Spire figures and verified {len(rows)} archived figure pairs.')
 
 
 if __name__ == '__main__':

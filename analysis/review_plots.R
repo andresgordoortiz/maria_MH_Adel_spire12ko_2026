@@ -77,7 +77,7 @@ p2 <- ggplot(ir,aes(sample,PSI,fill=declared_group)) + geom_col(width=.65) +
  geom_text(aes(label=sprintf('%.2f',PSI)),vjust=-.4) + scale_fill_manual(values=condition_colors) +
  coord_cartesian(ylim=c(0,110)) + labs(x=NULL,y='Raw intron PSI (%)',fill='Declared group',
  title='Spire1 MmuINT0151614: the replicates are heterogeneous',
- subtitle='betAS fitted delta: +70.1 pp; raw mean delta: +23.4 pp; Pdiff: 0.618')
+ subtitle='betAS fitted ΔPSI +70.1%, raw mean ΔPSI +23.4%, Pdiff 0.618')
 save_plot(p2,'Spire1_retained_intron_sample_PSI',10,5)
 # Label-blind variable-event PCA is descriptive and does not assign genotypes.
 all <- fread('legacy/pre_fastq_2026-11-02/results/spire_final/tables/all_events.csv')

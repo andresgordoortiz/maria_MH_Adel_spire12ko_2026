@@ -10,7 +10,20 @@ mounts=()
 for path in /usr /lib /lib64 "$HOME/.local/share/rig" "$HOME/.cache/R/renv" "$PWD"; do
   mounts+=(-v "$path:$path:ro")
 done
-for path in results reports data/processed/spire_fastq metadata/spire_fastq audit; do
+case "${1:-}" in
+  analysis/publication.R)
+    (( $# <= 2 ))
+    release_dir=${2:-results/SPIRE}
+    mkdir -p -- "$(dirname -- "$release_dir")"
+    mkdir -- "$release_dir"
+    release_mount=$(realpath -- "$release_dir")
+    mounts+=(-v "$release_mount:$release_mount:rw" -e "SPIRE_NEW_PUBLICATION_OUTPUT=$release_dir")
+    outputs=()
+    ;;
+  tests/publication_checks.R) outputs=() ;;
+  *) outputs=(results reports data/processed/spire_fastq metadata/spire_fastq audit) ;;
+esac
+for path in "${outputs[@]}"; do
   mkdir -p "$path"
   mounts+=(-v "$PWD/$path:$PWD/$path:rw")
 done

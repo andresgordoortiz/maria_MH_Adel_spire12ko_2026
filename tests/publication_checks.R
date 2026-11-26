@@ -12,10 +12,6 @@ stopifnot(all.equal(y$raw_delta_pp, -x$raw_delta_pp),
   identical(y$loo_same_direction, x$loo_same_direction),
   identical(y$loo_min_signed_pp, x$loo_min_signed_pp))
 stopifnot(inherits(try(psi_sensitivity(a, b * NA, rep(.1, 4)), silent = TRUE), 'try-error'))
-z <- degree_matched_overlap(c(TRUE, FALSE, TRUE), c(TRUE, TRUE, FALSE), c(1, 1, 4), 20L)
-stopifnot(z$observed == 1L, all(z$null == 1), z$pvalue == 1)
-z <- degree_matched_overlap(rep(FALSE, 3), rep(FALSE, 3), c(1, 1, 4), 20L)
-stopifnot(all(z$null == 0), z$pvalue == 1)
 cat('PASS: leave-one-sample sensitivity, sign reversal, ties and invalid PSI.\n')
 m <- rbind(a = c(0, 1), b = c(0, 1.1), c = c(9, 10), d = c(9, 10.1))
 tree <- row_clustering(m)
@@ -28,8 +24,9 @@ cat('PASS: row-cluster adjacency, dendrogram geometry and invalid matrices.\n')
 stopifnot(identical(sequence_gc(c('ACGT', 'ggNNcc', 'AATT')), c(.5, 1, 0)),
   inherits(try(sequence_gc('NNN'), silent = TRUE), 'try-error'))
 cat('PASS: sequence GC fractions, ambiguous bases and empty sequence rejection.\n')
-z <- go_counts(letters[1:10], letters[1:4], list(term = letters[1:3], zero = letters[9:10]))
-stopifnot(z$Count[1] == 3, z$expected[1] == 1.2, z$pvalue[2] == 1,
+z <- go_counts(letters[1:10], letters[1:4], list(term = letters[1:3], zero = letters[9:12], duplicate = c('a','a','b')))
+stopifnot(z$Count[1] == 3, z$expected[1] == 1.2, z$pvalue[2] == 1, z$background_term_genes[2] == 2,
+  z$Count[3] == 2, z$geneID[3] == 'a/b', z$geneID[2] == '',
   all.equal(z$pvalue[1], fisher.test(matrix(c(3, 1, 0, 6), 2), alternative = 'greater')$p.value))
 z <- matched_category_counts(c(TRUE, FALSE, TRUE), matrix(TRUE, 3, 1, dimnames = list(NULL, 'all')), c(1, 1, 4), 20L)
 stopifnot(nrow(z$null) == 20, ncol(z$null) == 1, all(z$null == 2), z$summary$pvalue == 1)

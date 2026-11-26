@@ -23,7 +23,29 @@ division <- merge(membership, mapping_all, by = 'ENTREZID')
 division$term <- unname(division_terms[division$GOALL])
 division_selected <- robust[robust$GENE %in% division$SYMBOL & !robust$GENE %in% c('Spire1', 'Spire2'), ]
 export(division, 'S4_division_GO_membership')
+export(dge[dge$gene_name %in% division$SYMBOL, ], 'S4_division_gene_expression')
 export(division_selected, 'S4_division_selected_splicing')
+map_genes <- function(symbols) setdiff(unique(mapping_all$ENTREZID[mapping_all$SYMBOL %in% symbols]), engineered)
+splice_universe <- map_genes(spire$GENE)
+expr_universe <- map_genes(dge$gene_name[is.finite(dge$padj)])
+joint_universe <- intersect(splice_universe, expr_universe)
+splice_hits <- map_genes(robust$GENE)
+expr_hits <- map_genes(dge$gene_name[dge$selected])
+screen_queries <- list(expression_all = expr_hits, expression_up = map_genes(dge$gene_name[dge$direction == 'up']),
+  expression_down = map_genes(dge$gene_name[dge$direction == 'down']), splicing_all = splice_hits,
+  splicing_up = map_genes(robust$GENE[robust$direction == 'up']), splicing_down = map_genes(robust$GENE[robust$direction == 'down']),
+  joint_either = intersect(joint_universe, union(expr_hits, splice_hits)), joint_both = intersect(expr_hits, splice_hits))
+screen_background <- c(rep('expression', 3), rep('splicing', 3), rep('joint', 2))
+names(screen_background) <- names(screen_queries)
+screen_universes <- list(expression = expr_universe, splicing = splice_universe, joint = joint_universe)
+membership_ids <- sort(union(expr_universe, splice_universe))
+symbols_by_id <- split(mapping_all$SYMBOL, mapping_all$ENTREZID)
+list_membership <- data.frame(ENTREZID = membership_ids,
+  input_symbols = vapply(symbols_by_id[membership_ids], function(x) paste(sort(x), collapse = '/'), character(1)),
+  expression_tested = membership_ids %in% expr_universe, splicing_tested = membership_ids %in% splice_universe)
+for (label in names(screen_queries)) list_membership[[label]] <- membership_ids %in% screen_queries[[label]]
+export(list_membership, 'S6_GO_list_membership')
+screen <- list()
 go_revised <- go_matched <- go_mapping <- go_opportunities <- fpr_diagnostics <- list()
 for (ds in names(studies)) {
   mapping <- mapping_all[mapping_all$SYMBOL %in% events[[ds]]$GENE, ]
@@ -55,23 +77,24 @@ for (ds in names(studies)) {
       object
     })
     names(objects) <- c('tested_N10', 'paper_OrgDb')
-    primary <- objects$paper_OrgDb
-    universe <- intersect(map(events[[ds]]$GENE), primary@universe)
-    sizes <- lengths(lapply(primary@geneSets, intersect, universe))
+    # Saved enrichGO objects contain a query-filtered catalogue. Start from all inherited annotations.
+    annotations <- DBI::dbGetQuery(AnnotationDbi::dbconn(org.Mm.eg.db), sprintf(
+      'SELECT DISTINCT go_id, gene_id FROM go_%s_all JOIN genes USING (_id)', tolower(ont)))
+    catalogue <- split(annotations$gene_id, annotations$go_id)
+    full_universe <- setdiff(unique(annotations$gene_id), engineered)
+    universe <- intersect(splice_universe, full_universe)
+    sizes <- lengths(restrict_go_sets(catalogue, universe))
     eligible <- names(sizes)[sizes >= 10 & sizes <= 500]
-    terms <- suppressMessages(AnnotationDbi::select(GO.db::GO.db, keys = eligible, keytype = 'GOID', columns = 'TERM'))
+    terms <- suppressMessages(AnnotationDbi::select(GO.db::GO.db, keys = names(catalogue), keytype = 'GOID', columns = 'TERM'))
     descriptions <- setNames(terms$TERM, terms$GOID)
     stopifnot(!anyNA(descriptions[eligible]))
     for (bg in names(objects)) for (rule in names(rules)) {
-      object <- primary
-      u <- if (bg == 'tested_N10') universe else setdiff(object@universe, engineered)
+      u <- if (bg == 'tested_N10') universe else full_universe
       query <- intersect(map(rules[[rule]]), u)
-      stopifnot(all(eligible %in% names(object@geneSets)))
-      x <- go_counts(u, query, object@geneSets[eligible])
+      stopifnot(all(eligible %in% names(catalogue)))
+      x <- go_counts(u, query, catalogue[eligible])
       x$Description <- unname(descriptions[x$ID]); x$dataset <- ds; x$ontology <- ont
       x$background <- bg; x$selection <- rule
-      x$geneID <- vapply(object@geneSets[eligible], function(g)
-        paste(sort(intersect(g, query)), collapse = '/'), character(1))
       x$odds_ratio <- x$CI_low <- x$CI_high <- NA_real_
       for (i in which(x$ID %in% go_themes)) {
         k <- x$Count[i]; n <- x$background_term_genes[i]; q <- x$query_genes[i]; N <- x$universe_genes[i]
@@ -80,9 +103,23 @@ for (ds in names(studies)) {
       }
       go_revised[[paste(ds, ont, bg, rule)]] <- x
     }
+    for (bg in names(screen_universes)) {
+      u <- intersect(screen_universes[[bg]], full_universe)
+      sets <- restrict_go_sets(catalogue, u)
+      sets <- sets[lengths(sets) >= 10 & lengths(sets) <= 500]
+      for (label in names(screen_background)[screen_background == bg]) {
+        query <- intersect(screen_queries[[label]], u)
+        x <- go_counts(u, query, sets)
+        x$Description <- unname(descriptions[x$ID])
+        x$ontology <- ont
+        x$background <- bg
+        x$list <- label
+        screen[[paste(ont, label)]] <- x
+      }
+    }
     ids <- intersect(go_themes, eligible)
     if (ont == 'BP') {
-      division_union <- Reduce(base::union, primary@geneSets[names(division_terms)])
+      division_union <- Reduce(base::union, catalogue[names(division_terms)])
       selected_u <- universe %in% map(rules$selected)
       degree <- degrees$tested_events[match(universe, degrees$ENTREZID)]
       strata <- split(seq_along(universe), floor(log2(degree)))
@@ -94,7 +131,7 @@ for (ds in names(studies)) {
         paste0('S6_', ds, '_division_union_counts'))
     }
     if (length(ids)) {
-      membership <- vapply(primary@geneSets[ids], function(g) universe %in% g, logical(length(universe)))
+      membership <- vapply(catalogue[ids], function(g) universe %in% g, logical(length(universe)))
       matched <- matched_category_counts(universe %in% map(rules$selected), membership,
         degrees$tested_events[match(universe, degrees$ENTREZID)])
       matched$summary$dataset <- ds; matched$summary$ontology <- ont
@@ -122,31 +159,31 @@ export(go_matched, 'S6_GO_event_count_matched_themes')
 export(go_mapping, 'S6_GO_mapping_audit')
 export(go_opportunities, 'S6_GO_gene_event_opportunities')
 export(bind_rows(fpr_diagnostics), 'S3_FPR_calibration_diagnostics')
-expression_go <- bind_rows(lapply(c('BP', 'CC', 'MF'), function(ont) {
-  object <- readRDS(file.path('reports/spire_final/tables', paste0('GO_paper_OrgDb_all_', ont, '.rds')))
-  map_expression <- function(g) setdiff(unique(mapping_all$ENTREZID[mapping_all$SYMBOL %in% g]), engineered)
-  u <- intersect(map_expression(dge$gene_name[is.finite(dge$padj)]), object@universe)
-  q <- intersect(map_expression(dge$gene_name[dge$selected]), u)
-  sizes <- lengths(lapply(object@geneSets, intersect, u))
-  ids <- names(sizes)[sizes >= 10 & sizes <= 500]
-  x <- go_counts(u, q, object@geneSets[ids])
-  terms <- suppressMessages(AnnotationDbi::select(GO.db::GO.db, keys = ids, keytype = 'GOID', columns = 'TERM'))
-  x$Description <- terms$TERM[match(x$ID, terms$GOID)]; x$ontology <- ont
-  x
-}))
-expression_go$q_BH <- p.adjust(expression_go$pvalue, 'BH')
+screen <- bind_rows(screen) %>% group_by(list) %>%
+  mutate(q_BH = p.adjust(pvalue, 'BH'), family_tests = n()) %>% ungroup() %>%
+  mutate(q_screen = p.adjust(pvalue, 'BH'))
+stopifnot(!anyNA(screen$Description))
+export(screen, 'S6_GO_list_screen')
+screen_summary <- screen %>% group_by(list, background) %>% arrange(pvalue, ID, .by_group = TRUE) %>%
+  summarise(tests = n(), passing_within_list = sum(q_BH <= .05), passing_across_lists = sum(q_screen <= .05),
+    ID = dplyr::first(ID), term = dplyr::first(Description), Count = dplyr::first(Count), query_genes = dplyr::first(query_genes),
+    expected = dplyr::first(expected), pvalue = dplyr::first(pvalue), q_BH = dplyr::first(q_BH), q_screen = dplyr::first(q_screen), .groups = 'drop')
+screen_summary$mapped_genes <- lengths(screen_queries)[screen_summary$list]
+export(screen_summary, 'S6_GO_list_summary')
+expression_go <- filter(screen, list == 'expression_all')
 export(expression_go, 'S6_GO_expression_all_tests')
 
 presence_root <- 'reports/regional_motif_presence'
 stopifnot(file.exists(file.path(presence_root, 'COMPLETE')))
 checks <- read_input(file.path(presence_root, 'input_checksums.csv'))
+checks <- checks[!startsWith(checks$file, 'reports/fmn2_final/'), ]
 for (i in seq_len(nrow(checks))) stopifnot(identical(digest::digest(file = checks$file[i], algo = 'sha256'), checks$sha256[i]))
 input_files <- union(input_files, checks$file)
 presence <- read_input(file.path(presence_root, 'regional_presence.csv'))
+presence <- presence[presence$dataset == 'spire', ]
 stopifnot(all(presence$positive >= 0 & presence$positive <= presence$n), !anyDuplicated(presence[, c('dataset', 'event_type', 'group', 'region', 'RBP')]))
 for (ds in names(studies)) for (kind in c('EX', 'IR', 'Alt5', 'Alt3')) for (group in c('up', 'dn', 'bg')) {
-  prefix <- if (ds == 'spire') 'spire_fastq' else 'fmn2'
-  path <- file.path('reports', studies[[ds]], 'rmaps3_outputs/inputs', paste0(prefix, '_', kind, '_',
+  path <- file.path('reports', studies[[ds]], 'rmaps3_outputs/inputs', paste0('spire_fastq_', kind, '_',
     c(up = 'up', dn = 'down', bg = 'ndiff')[[group]], '.txt'))
   input <- read_input(path)
   n <- unique(presence$n[presence$dataset == ds & presence$event_type == kind & presence$group == group])
@@ -161,28 +198,20 @@ motif_tests$pvalue <- with(motif_tests, phyper(positive-1, positive+background_p
 motif_tests <- motif_tests %>% group_by(dataset) %>% mutate(q_BH = p.adjust(pvalue, 'BH'), family_tests = n()) %>% ungroup()
 motif_tests$log2_OR <- with(motif_tests, log2((positive+.5)*(background_n-background_positive+.5)/
   ((n-positive+.5)*(background_positive+.5))))
-stopifnot(nrow(motif_tests) == 2*91*(8+5+8+8)*2)
+stopifnot(nrow(motif_tests) == 91*(8+5+8+8)*2)
 export(motif_tests, 'S8_RBP_regional_presence_exact_BH')
 export(presence, 'S8_RBP_regional_presence_counts')
 
-overlap_inference <- tab('comparison', 'overlap_enrichment')[, c('unit', 'p.value')]
-overlap_inference <- rbind(overlap_inference,
-  data.frame(unit = 'shared_event_direction', p.value = binom.test(sum(shared$spire_deltapsi*shared$fmn2_deltapsi > 0), nrow(shared))$p.value),
-  data.frame(unit = 'event_count_matched_gene_overlap', p.value = degree_overlap$pvalue))
-overlap_inference$q_BH <- p.adjust(overlap_inference$p.value, 'BH')
-export(overlap_inference, 'S5_overlap_inference_BH')
-ledger <- data.frame(family = c('SPIRE expression', 'SPIRE expression GO', 'SPIRE GO primary', 'FMN2 GO primary',
-  'GO opportunity sensitivity', 'SPIRE Matt features', 'FMN2 Matt features',
-  'SPIRE regional RBP presence', 'FMN2 regional RBP presence', 'Cross-study overlap', 'Splicing selection'),
-  tests = c(sum(is.finite(dge$padj)), nrow(expression_go), sum(go_revised$dataset == 'spire' & go_revised$background == 'tested_N10' & go_revised$selection == 'selected'),
-    sum(go_revised$dataset == 'fmn2' & go_revised$background == 'tested_N10' & go_revised$selection == 'selected'), nrow(go_matched),
-    sum(matt$dataset == 'spire' & is.finite(matt$p.value)), sum(matt$dataset == 'fmn2' & is.finite(matt$p.value)),
-    sum(motif_tests$dataset == 'spire'), sum(motif_tests$dataset == 'fmn2'), nrow(overlap_inference), NA),
-  correction = c(rep('BH within the complete stated family', 10), 'Effect/FPR selection only; no calibrated FDR claim'),
-  notes = c('Saved DESeq2 independent filtering retained', 'BP+CC+MF pooled; finite-padj expression universe', 'BP+CC+MF pooled; engineered loci excluded',
-    'BP+CC+MF pooled; engineered loci excluded', 'All 18 question-driven tests; event-count matched',
-    'All exported features and three contrasts', 'All exported features and three contrasts',
-    'All 91 RBPs, four event types, 29 regions and both directions',
-    'All 91 RBPs, four event types, 29 regions and both directions',
-    'Seven original overlaps plus direction and matched-gene tests', 'Simulation-tail calibration and biological replication remain limitations'))
-export(ledger, 'S1_inference_families')
+ledger <- data.frame(family = c('SPIRE expression', 'SPIRE expression GO', 'SPIRE GO primary',
+  'GO opportunity sensitivity', 'SPIRE Matt features', 'SPIRE regional RBP presence', 'Splicing selection'),
+  tests = c(sum(is.finite(dge$padj)), nrow(expression_go),
+    sum(go_revised$background == 'tested_N10' & go_revised$selection == 'selected'),
+    nrow(go_matched), sum(is.finite(matt$p.value)), nrow(motif_tests), NA),
+  correction = c(rep('BH within the complete stated family', 6), 'Effect/FPR selection only; no calibrated FDR claim'),
+  notes = c('Saved DESeq2 independent filtering retained', 'BP+CC+MF pooled; finite-padj expression universe',
+    'BP+CC+MF pooled; engineered loci excluded', 'All nine SPIRE terms; event-count matched',
+    'All exported features and three contrasts', 'All 91 RBPs, four event types, 29 regions and both directions',
+    'Simulation-tail calibration and biological replication remain limitations'))
+ledger <- bind_rows(ledger, data.frame(family = 'SPIRE exploratory GO list screen', tests = nrow(screen),
+  correction = 'BH across eight lists and all eligible BP, CC and MF terms',
+  notes = 'q_screen controls the complete search. S6 also gives within-list q_BH.'))

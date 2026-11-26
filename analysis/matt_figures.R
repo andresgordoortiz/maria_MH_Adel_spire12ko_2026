@@ -33,14 +33,15 @@ write_table(matt_stats, 'Matt_all_feature_Wilcoxon_statistics')
 keep <- list(EX = c('UPINTRON_MEDIANLENGTH', 'DOINTRON_MEDIANLENGTH', 'MEDIAN_EXON_NUMBER'),
   IR = c('INTRON_LENGTH', 'INTRON_GCC', 'MAXENTSCR_HSAMODEL_5SS'))
 stars <- function(p) ifelse(is.na(p), 'NA', ifelse(p <= .0001, '****', ifelse(p <= .001, '***',
-  ifelse(p <= .01, '**', ifelse(p <= .05, '*', 'ns')))))
+  ifelse(p <= .01, '**', ifelse(p <= .05, '*', 'N.S.')))))
 for (kind in c('EX', 'IR')) {
   summary <- matt_stats %>% filter(event_type == kind, feature %in% keep[[kind]], group2 == 'ndiff') %>%
     mutate(significance = stars(p.value), effect = ifelse(difference >= 0, 'Increase', 'Decrease'))
   save_plot(ggplot(summary, aes(group1, feature)) + geom_point(aes(color = effect, size = -log10(pmax(p.value, 1e-300))), alpha = .8) +
     geom_text(aes(label = significance), nudge_x = .2, size = 3) +
     scale_color_manual(values = c(Increase = direction_colors[['up']], Decrease = direction_colors[['down']])) +
-    labs(x = 'Versus ndiff', y = NULL, title = paste(kind, 'sequence-feature summary'),
+    scale_x_discrete(labels = direction_labels) +
+    labs(x = 'Versus Not Significant', y = NULL, title = paste(kind, 'sequence-feature summary'),
       subtitle = 'Paper features; stars use raw Mann–Whitney p-values', size = '-log10 p'), paste0('Fig2G_Matt_', kind), 9, 4)
   sig_features <- unique(matt_stats$feature[matt_stats$event_type == kind & !is.na(matt_stats$p.value) & matt_stats$p.value <= .05])
   selected_features <- union(keep[[kind]], sig_features)
@@ -53,9 +54,11 @@ for (kind in c('EX', 'IR')) {
     bounds <- quantile(plot_df$value, c(.25, .75))
     view <- c(bounds[1] - 3 * diff(bounds), bounds[2] + 3 * diff(bounds))
     tests <- matt_stats[matt_stats$event_type == kind & matt_stats$feature == feature, ]
-    subtitle <- paste(paste(tests$group1, 'vs', tests$group2, ':', stars(tests$p.value)), collapse = '; ')
+    subtitle <- paste(paste(direction_labels[tests$group1], 'vs', direction_labels[tests$group2],
+      stars(tests$p.value)), collapse = ' · ')
     p <- ggplot(plot_df, aes(direction, value, fill = direction)) + geom_boxplot(outlier.shape = NA, width = .6) +
-      stat_summary(fun = mean, geom = 'point', shape = 18, size = 2) + scale_fill_manual(values = direction_colors) +
+      stat_summary(fun = mean, geom = 'point', shape = 18, size = 2) + scale_x_discrete(labels = direction_labels) +
+      scale_fill_manual(values = direction_colors, guide = 'none') +
       labs(x = NULL, y = gsub('_', ' ', feature), title = paste(kind, gsub('_', ' ', feature)), subtitle = subtitle)
     if (diff(view) > 0) p <- p + coord_cartesian(ylim = view)
     save_plot(p, paste0('Supplement_Matt_', kind, '_', feature), 8, 4.5)

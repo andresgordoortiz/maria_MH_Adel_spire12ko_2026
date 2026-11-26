@@ -26,7 +26,7 @@ if (nrow(rows)) {
   write_table(x, 'Matt_comparison_plotted_effects')
   save_plot(ggplot(x, aes(dataset, label)) + geom_point(aes(color = effect, size = -log10(pmax(p.value, 1e-300)), shape = p.BH <= .05)) +
     scale_color_gradient2(low = signed_colors[1], mid = signed_colors[2], high = signed_colors[3], midpoint = 0) +
-    labs(x = NULL, y = NULL, color = 'Median shift / ndiff IQR', size = '-log10 raw p', shape = 'BH p ≤0.05',
+    labs(x = NULL, y = NULL, color = 'Median shift / N.S. IQR', size = '-log10 raw p', shape = 'BH p ≤0.05',
       title = 'Sequence-feature responses in both knockouts', subtitle = 'Each study uses its own tested-event background.\nShared feature signatures do not establish an RBP mechanism.') + theme(legend.box = 'vertical'),
     'Comparison_Matt_feature_signatures', 12, max(8, 2 + length(unique(x$label)) * .25))
 }

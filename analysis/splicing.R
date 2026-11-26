@@ -21,7 +21,7 @@ v$display_y[v$FDR == 0] <- v$display_y[v$FDR == 0] + runif(sum(v$FDR == 0), -.04
 v <- v[order(v$direction != 'ndiff'), ]
 p <- ggplot(v, aes(deltapsi, display_y)) +
   geom_point(aes(color = direction), size = .4, alpha = .45) +
-  scale_color_manual(values = direction_colors) +
+  scale_color_manual(values = direction_colors, labels = direction_labels) +
   geom_vline(xintercept = c(-.1, .1), linetype = 'dashed', linewidth = .3) +
   geom_hline(yintercept = -log10(.05), linetype = 'dashed', linewidth = .3) +
   scale_y_continuous(breaks = c(0:3, 3.5), labels = c('0', '1', '2', '3', paste0('≥', round(ceiling_fpr, 1)))) +

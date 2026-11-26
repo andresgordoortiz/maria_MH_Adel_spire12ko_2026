@@ -68,6 +68,6 @@ if (length(plot_terms)) {
     scale_color_viridis_c(option = sequential_palette, direction = -1) +
     scale_alpha_manual(values = c('FALSE' = .25, 'TRUE' = 1)) +
     labs(x = NULL, y = NULL, color = '-log10 BH p', alpha = 'BH p ≤0.05',
-      title = 'GO term profiles on the same tested-gene background', subtitle = 'Top 8 terms in either study per ontology; faded points are not significant'),
+      title = 'GO term profiles on the same tested-gene background', subtitle = 'Top 8 terms in either study per ontology · Faded points are N.S.'),
     'Comparison_GO_term_profiles', 12, max(8, length(unique(x$ID)) * .22))
 }
