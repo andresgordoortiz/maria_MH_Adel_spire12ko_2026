@@ -42,15 +42,18 @@ def package(root):
     manuscript = [root / 'text' / (name + '.md') for name in ('RESULTS', 'METHODS', 'LEGENDS', 'TABLES')]
     if not all(path.is_file() for path in [*manuscript, root / 'text/HANDOFF.md']):
         raise ValueError('Incomplete manuscript text or SPIRE handoff; rerun the R assembly')
+    legends = [root / 'text/LEGENDS.md']
     pandoc = shutil.which('pandoc')
     if pandoc:
+        legends.append(root / 'text/Figure legends.docx')
+        subprocess.run([pandoc, str(legends[0]), '-o', str(legends[1])], check=True)
         for extension in ('docx', 'html'):
             subprocess.run([pandoc, '--standalone', '--metadata', 'title=SPIRE RNA analysis',
                             *map(str, manuscript), '-o', str(root / ('Manuscript.' + extension))], check=True)
     for name, paths in (
         ('Supplementary_tables.zip', [*root.glob('tables/*.csv'), *root.glob('source_data/*.csv'),
                                       *root.glob('text/*.md'), root / 'sessionInfo.txt']),
-        ('Figures.zip', [*root.glob('figures/*'), root / 'text/LEGENDS.md']),
+        ('Figures.zip', [*root.glob('figures/*'), *legends]),
     ):
         temporary = root / (name + '.tmp')
         with zipfile.ZipFile(temporary, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -72,7 +75,8 @@ def package(root):
             '<a href="text/LEGENDS.md">Figure legends</a> · '
             '<a href="Supplementary_tables.zip">Source data and tables</a></p>']
     if pandoc:
-        page.append('<p><a href="Manuscript.html">Results and methods</a> · '
+        page.append('<p><a href="text/Figure legends.docx">Editable figure legends</a> · '
+                    '<a href="Manuscript.html">Results and methods</a> · '
                     '<a href="Manuscript.docx">Editable manuscript</a></p>')
     for row in figures:
         name = row['figure']

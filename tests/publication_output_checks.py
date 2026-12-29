@@ -32,8 +32,14 @@ for name in ('Supplementary_tables.zip', 'Figures.zip'):
         assert all(not p.startswith('/') and '..' not in Path(p).parts for p in archive.namelist())
 with zipfile.ZipFile(root / 'Figures.zip') as archive:
     names = set(archive.namelist())
+    legends = {'text/LEGENDS.md'}
+    if (root / 'Manuscript.docx').exists():
+        legends.add('text/Figure legends.docx')
+        with zipfile.ZipFile(root / 'text/Figure legends.docx') as document:
+            captions = ''.join(ElementTree.fromstring(document.read('word/document.xml')).itertext())
+            assert re.findall(r'Figure (\w+)\.', captions) == ['1', '2', 'S1', 'S2', 'S3']
     assert names == {f'figures/{stem}.{ext}' for stem in ('SPIRE_Figure_1', 'SPIRE_Figure_2',
-        'Figure_S1', 'Figure_S2', 'Figure_S3') for ext in ('pdf', 'png')} | {'text/LEGENDS.md'}
+        'Figure_S1', 'Figure_S2', 'Figure_S3') for ext in ('pdf', 'png')} | legends
     assert all(archive.read(name) == (root / name).read_bytes() for name in names)
 for name in ('RESULTS', 'LEGENDS', 'STORY', 'INFERENCE_REVIEW', 'HANDOFF'):
     assert (root / f'text/{name}.md').read_bytes() == Path(f'docs/PUBLICATION_{name}.md').read_bytes()
@@ -272,6 +278,10 @@ for r in bounds:
     lost[r['GENE']] += low >= 10 > high
 assert lost == {'Spire1': 9, 'Spire2': 6} and not support
 
+transcripts = {r['gene_name']: r['transcript_id'] + '.' + r['transcript_version']
+               for r in rows_at('tables/S1_Target_gene_DGE')}
+assert transcripts == {'Spire1': 'ENSMUST00000045105.12', 'Spire2': 'ENSMUST00000010298.6'}
+reference = {}
 with gzip.open('data/reference/gencode.vM10.annotation.gtf.gz', 'rt') as handle:
     annotated_bases = defaultdict(set)
     for line in handle:
@@ -279,7 +289,22 @@ with gzip.open('data/reference/gencode.vM10.annotation.gtf.gz', 'rt') as handle:
         if match and '\texon\t' in line:
             chrom, _, _, left, right, _, strand, _, _ = line.split('\t', 8)
             annotated_bases[match[1], chrom, strand].update(range(int(left), int(right) + 1))
+            if f'transcript_id "{transcripts[match[1]]}"' in line:
+                exon = int(re.search(r'exon_number (\d+);', line)[1])
+                reference[match[1], exon] = chrom, strand, left, right
 depth = rows_at('tables/S1_target_exonic_depth')
+by_interval = {(r['GENE'], r['interval'], r['sample']): r for r in depth}
+shown = rows_at('source_data/SPIRE_reference_exon_depth')
+assert len(shown) == 48 and {(r['GENE'], int(r['exon']), r['sample']) for r in shown} == {
+    (gene, exon, sample) for gene, exons in [('Spire1', [7, 8, 14]), ('Spire2', [4, 5, 6, 7, 14])]
+    for exon in exons for sample in samples}
+for r in shown:
+    gene, exon = r['GENE'], int(r['exon'])
+    assert r['transcript'] == transcripts[gene] and r['isoform'] == gene + '-201'
+    assert reference[gene, exon] == (r['chrom'], r['strand'], r['start'], r['end'])
+    assert by_interval[gene, r['interval'], r['sample']].items() <= r.items()
+    if exon != 14:
+        assert (int(r['aligned_bases']) == 0) == (r['group'] == 'DKO')
 qc_counts = {r['Sample']: int(r['uniquely_mapped']) for r in rows_at('tables/S1_alignment_QC')}
 assert Counter(r['GENE'] for r in depth) == {'Spire1': 102, 'Spire2': 90}
 for sample in samples:
@@ -472,6 +497,8 @@ for row in feature_sensitivity:
 
 if pdf_text := shutil.which('pdftotext'):
     figure1 = subprocess.check_output([pdf_text, '-layout', str(root / 'figures/SPIRE_Figure_1.pdf'), '-'], text=True)
+    assert all(s in figure1 for s in ('Spire1-201', 'Spire2-201', '1,547 candidates · 287,393 tested events',
+                                     '1,541 map to 1,000 genes · 6 lack a gene symbol'))
     for row in ma:
         if row['gene_name'] in ('Spire1', 'Spire2'):
             assert f"{row['gene_name']} · q = {float(row['padj']):.3g}" in figure1
@@ -486,8 +513,10 @@ if pdf_text := shutil.which('pdftotext'):
             expected_medians[f'{float(row["median"]) * multiplier:.{digits}f}'] += 1
     expected_q = Counter(re.sub(r'e-0*', 'e−', f'{float(r["p.BH"]):.1e}')
                          for r in feature_sensitivity if r['figure'] in ('2A', '2C'))
-    assert not (expected_medians + expected_q) - Counter(word.text for word in words)
-    assert Counter(word.text for word in words)['Decreased'] == Counter(word.text for word in words)['Increased'] == 1
+    labels = Counter(word.text for word in words)
+    assert not (expected_medians + expected_q) - labels
+    assert labels['Decreased'] == labels['Increased'] == 5 and labels['Median'] == 5
+    assert 'Maximum entropy score' in ' '.join(word.text for word in words) and not labels['MaxEnt']
     split, = (float(word.attrib['yMin']) for word in words if word.text == 'Retained-intron')
     for kind in ('EX', 'IR'):
         names = [row['RBP'] for row in rows_at(f'source_data/SPIRE_RBP_{kind}_row_order')]
@@ -498,6 +527,9 @@ if pdf_text := shutil.which('pdftotext'):
     supplementary = subprocess.check_output([pdf_text, '-layout', str(root / 'figures/Figure_S2.pdf'), '-'], text=True)
     assert '5′ splice-site GC (30 nt)' in supplementary and supplementary.count('GC (%)') == 3
     assert 'Last 10 nt of exon + first 20 nt of intron' in supplementary
+    assert Counter(re.findall(r'q=\S+', supplementary)) == Counter(
+        re.sub(r'e-0*', 'e−', f'q={float(r["p.BH"]):.2g}')
+        for r in rows_at('source_data/Reference_feature_effects') if r['figure'].startswith('S2'))
     target_exons = subprocess.check_output([pdf_text, '-raw', str(root / 'figures/Figure_S3.pdf'), '-'], text=True)
     assert target_exons.count('Spire1') == target_exons.count('Spire2') == 2
     assert 'RNA-seq coverage across the loci' in target_exons and 'Corrected junction support' in target_exons

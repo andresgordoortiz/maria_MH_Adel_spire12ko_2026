@@ -65,8 +65,12 @@ p_volcano <- ggplot() +
   scale_x_continuous(limits = c(-100, 100), breaks = seq(-100, 100, 50), expand = expansion(mult = .02)) +
   scale_y_continuous(breaks = c(0, 1, -log10(.05), 2, 3, zero_row), labels = c('1', '0.1', '0.05', '0.01', '0.001', 'Zero'),
     expand = expansion(mult = c(.03, .04))) +
-  labs(title = sprintf('Fitted ΔPSI across %s events', scales::comma(nrow(spire))),
-    x = 'Fitted ΔPSI (mutant − control, %)', y = 'Per-event false-positive rate')
+  labs(title = sprintf('%s candidates · %s tested events',
+      scales::comma(nrow(candidates)), scales::comma(nrow(spire))),
+    subtitle = sprintf('%s map to %s genes · %d lack a gene symbol',
+      scales::comma(sum(gene_counts$selected_events)), scales::comma(nrow(gene_counts)),
+      nrow(candidates) - sum(gene_counts$selected_events)),
+    x = 'Fitted ΔPSI (mutant − control, pp)', y = 'Per-event false-positive rate')
 
 ma <- dge[is.finite(dge$baseMean) & dge$baseMean > 0 & is.finite(dge$log2FoldChange), ]
 ma <- ma[order(ma$selected), ]
@@ -111,7 +115,7 @@ feature_spec <- data.frame(event_type = rep(c('EX', 'IR'), each = 5),
   label = c('Upstream intron length', 'Downstream intron length', 'Exon number', 'Exon GC content', 'Target-exon length',
     '5′ splice-site score', '5′ splice-site GC (30 nt)', 'Retained-intron length', 'Intron GC content', 'Upstream-exon GC'),
   axis = c('Length (nt)', 'Length (nt)', 'Median exon number', 'GC (%)', 'Length (nt)',
-    'MaxEnt score', 'GC (%)', 'Length (nt)', 'GC (%)', 'GC (%)'),
+    'Maximum entropy score', 'GC (%)', 'Length (nt)', 'GC (%)', 'GC (%)'),
   figure = c('2A', '2A', 'S2C', 'S2A', 'S2B', '2C', 'S2F', 'S2E', 'S2D', '2C'))
 feature_review <- matt %>% filter(group2 == 'ndiff') %>%
   transmute(event_type, feature, group1, p.BH, difference,
@@ -239,25 +243,34 @@ feature_distribution <- function(ds, feature, title, subtitle = NULL) {
   stats <- feature_tests[feature_tests$dataset == ds & feature_tests$feature == feature, ]
   sizes <- table(x$DATASET)
   group_labels <- paste0(c('Background', 'Decreased', 'Increased'), '\nn=', scales::comma(as.integer(sizes)))
-  stats <- stats[order(stats$group1), ]
-  q <- sprintf('%s q = %.2g', c('↓', '↑'), stats$p.BH)
+  stats$label <- sub('e-0*', 'e−', sprintf('q=%.2g', stats$p.BH))
   summary <- feature_summaries[feature_summaries$dataset == ds & feature_summaries$feature == feature, ]
   p <- ggplot(x, aes(DATASET, value, fill = DATASET, color = DATASET)) +
     geom_hline(yintercept = summary$median[summary$DATASET == 'ndiff'], linewidth = .3,
       linetype = 'dotted', color = '#999999') +
     geom_boxplot(width = .48, alpha = .22, outlier.shape = NA, linewidth = .4) +
     geom_point(data = summary, aes(y = median), shape = 21, fill = 'white', size = 1.8, stroke = .5) +
+    geom_text(data = stats, aes(x = group1, label = label, color = group1),
+      y = Inf, vjust = -.7, size = 2.45, inherit.aes = FALSE) +
     scale_x_discrete(limits = names(sizes), labels = group_labels) +
     scale_color_manual(values = direction_colors, guide = 'none') +
     scale_fill_manual(values = direction_colors, guide = 'none') +
-    labs(x = NULL, y = feature_spec$axis[match(feature, feature_spec$feature)], title = title,
-      subtitle = paste(c(subtitle, paste(q, collapse = '   ')), collapse = '\n')) +
-    theme(axis.text.x = element_text(size = 6.4, lineheight = .98))
-  if (grepl('LENGTH|NUMBER', feature)) p <- p + scale_y_log10(labels = scales::label_number(scale_cut = scales::cut_short_scale()))
-  if (feature_spec$axis[match(feature, feature_spec$feature)] == 'GC (%)')
-    p <- p + scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, .25), labels = scales::label_number(scale = 100))
-
-  p
+    labs(x = NULL, y = stats$axis[1], title = title, subtitle = subtitle) +
+    theme(axis.text.x = element_text(size = 6.4, lineheight = .98),
+      plot.title = element_text(margin = margin(b = if (is.null(subtitle)) 17 else 4)),
+      plot.subtitle = element_text(margin = margin(b = 16)))
+  view <- NULL
+  if (stats$axis[1] == 'GC (%)') {
+    ticks <- if (stats$figure[1] == 'S2F') seq(0, .8, .2) else seq(0, .75, .15)
+    view <- range(ticks)
+    p <- p + scale_y_continuous(breaks = ticks, labels = scales::label_number(scale = 100))
+  } else if (feature == 'EXON_LENGTH') {
+    view <- c(20, 500)
+    p <- p + scale_y_log10(breaks = c(20, 50, 100, 200, 500))
+  } else {
+    p <- p + scale_y_log10(labels = scales::label_number(scale_cut = scales::cut_short_scale()))
+  }
+  p + coord_cartesian(ylim = view, clip = 'off')
 }
 
 rbp_heatmap <- function(ds, kind) {
@@ -350,17 +363,19 @@ p_allele <- ggplot(allele, aes(position, state)) +
   geom_line(aes(group = state), linewidth = .5, color = '#646068') +
   geom_tile(aes(fill = targeted), width = .82, height = .42) +
   geom_text(aes(label = exon), color = 'white', fontface = 'bold', size = 2.9) +
-  facet_grid(~gene) +
+  facet_wrap(~gene, ncol = 1) +
   scale_fill_manual(values = c('TRUE' = '#6A3D9A', 'FALSE' = '#504C53'), guide = 'none') +
   scale_x_continuous(breaks = NULL, limits = c(.5, 6.5), expand = expansion()) +
   scale_y_discrete(expand = expansion(add = .55)) +
-  labs(title = 'Conditional Spire1 and Spire2 alleles', subtitle = 'Targeted exons in purple',
+  labs(title = 'Conditional alleles', subtitle = 'Floxed exons in purple',
     x = NULL, y = NULL) + heat_theme
 
 sample_number <- function(s) sub('SPIRE_(Cont|DKO)_', '', s)
 target$sample <- factor(target$sample, samples)
 target_q <- dge$padj[match(target_genes, dge$gene_name)]
 target_strip <- setNames(sprintf('%s  ·  q = %.3g', target_genes, target_q), target_genes)
+animal_scales <- list(scale_color_manual(values = condition_colors, labels = condition_labels, name = NULL),
+  scale_shape_manual(values = c(Cont = 1, DKO = 16), labels = condition_labels, name = NULL))
 p_expression <- ggplot(target, aes(sample, normalized_count, color = group)) +
   geom_point(aes(shape = group), size = 2.3) +
   geom_vline(xintercept = 3.5, color = '#C2C4CB', linewidth = .35) +
@@ -368,10 +383,22 @@ p_expression <- ggplot(target, aes(sample, normalized_count, color = group)) +
   scale_x_discrete(labels = sample_number) +
   scale_y_continuous(trans = scales::log1p_trans(), breaks = c(0, 10, 100, 1000, 10000),
     labels = scales::label_comma(), limits = c(0, NA), expand = expansion(mult = c(.07, .12))) +
-  scale_color_manual(values = condition_colors, labels = condition_labels, name = NULL) +
-  scale_shape_manual(values = c(Cont = 1, DKO = 16), labels = condition_labels, name = NULL) +
-  labs(title = 'Gene-level RNA abundance', x = NULL, y = 'Normalized counts') +
-  theme(legend.position = 'bottom', panel.grid.major.x = element_blank())
+  animal_scales +
+  labs(title = 'Whole-gene RNA abundance', x = NULL, y = 'Normalized counts')
+
+shown_exons <- bind_rows(transmute(filter(allele, targeted), GENE = gene, exon), data.frame(GENE = target_genes, exon = 14))
+exon_depth <- semi_join(reference_exons, shown_exons, by = c('GENE', 'exon')) %>%
+  inner_join(exonic_depth, by = c('GENE', 'chrom', 'start', 'end', 'strand'), relationship = 'one-to-many')
+stopifnot(nrow(exon_depth) == nrow(shown_exons)*length(samples),
+  !anyDuplicated(exon_depth[, c('GENE', 'exon', 'sample')]))
+export(exon_depth, 'SPIRE_reference_exon_depth', 'source_data')
+exon_depth$sample <- factor(exon_depth$sample, samples)
+p_exon_depth <- ggplot(exon_depth, aes(factor(exon), depth_per_million, color = group, shape = group, group = sample)) +
+  geom_point(size = 1.25, stroke = .36, position = position_dodge(width = .90), show.legend = FALSE) +
+  facet_grid(~isoform, scales = 'free_x') +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(.08, .10))) +
+  animal_scales +
+  labs(title = 'RNA-seq coverage by reference exon', x = 'Exon number', y = 'Mean depth per\nmillion unique reads')
 
 gene_distribution <- count(gene_counts, selected_events, name = 'units') %>% mutate(share = units / sum(units))
 gene_direction_colors <- c(direction_colors['down'], both = '#77588A', direction_colors['up'])
@@ -392,13 +419,17 @@ p_burden <- ggplot(mapping = aes(share, factor(selected_events, levels = rev(gen
   scale_fill_manual(values = gene_direction_colors,
     limits = names(gene_direction_colors), labels = c('Decreased only', 'Both', 'Increased only'), name = NULL) +
   scale_x_continuous(breaks = seq(0, 1, .25), labels = scales::label_percent(), expand = expansion(mult = c(0, .20))) +
-  labs(title = 'Splicing changes per gene', x = 'Share of genes', y = 'Candidate events per gene') +
+  labs(title = sprintf('%s events in %s named genes',
+    scales::comma(sum(gene_counts$selected_events)), scales::comma(nrow(gene_counts))),
+    x = 'Share of genes', y = 'Candidate events per gene') +
   theme(panel.grid.major.y = element_blank(), panel.border = element_blank(),
     panel.grid.major.x = element_line(color = '#EEEEEE', linewidth = .25), panel.spacing.x = grid::unit(4, 'mm'))
 
-save_figure(p_allele + p_expression + p_ma + p_volcano + p_burden + event_counts('spire') +
-  plot_layout(ncol = 2, heights = c(.9, 1.1, 1.05)),
-  'SPIRE_Figure_1', 'Spire1 and Spire2 alleles and the RNA response of double-mutant oocytes', 200)
+p_rna <- wrap_elements(full = (p_expression / p_exon_depth + plot_layout(guides = 'collect')) &
+  theme(legend.position = 'bottom'))
+save_figure(p_allele + p_rna + p_ma + p_volcano + p_burden + event_counts('spire') +
+  plot_layout(design = 'AABBBB\nCCCDDD\nEEEFFF', heights = c(1.65, 1.05, 1)),
+  'SPIRE_Figure_1', 'Spire1 and Spire2 alleles and the RNA response of double-mutant oocytes', 240)
 export(tab(studies[['spire']], 'GC_gradient_EX_event_manifest'), 'S7_EX_GC_profile_events')
 export_gc_profile('spire', 'EX')
 export_gc_profile('spire', 'IR')
@@ -426,34 +457,34 @@ export(subset(reference_shifts, feature == 'INTRON_GCC', select = -feature),
   'SPIRE_IR_GC_reference_comparison', 'source_data')
 
 feature_colors <- c(ndiff = '#535862', direction_colors[c('down', 'up')])
-feature_lines <- c(ndiff = 'solid', down = '22', up = '62')
-feature_plot <- function(feature_name, title, axis, multiplier, digits, xlim, breaks) {
-  x <- subset(feature_values, feature == feature_name)
-  medians <- subset(feature_summaries, feature == feature_name)
+feature_plot <- function(feature_name, title, multiplier, digits, breaks) {
+  x <- subset(feature_summaries, feature == feature_name)
   tests <- subset(feature_tests, feature == feature_name)
-  stopifnot(identical(as.character(medians$DATASET), names(feature_colors)))
-  x$value <- x$value * multiplier
-  medians$label <- sprintf('%.*f', digits, medians$median * multiplier)
-  q <- tests$p.BH[match(medians$DATASET, tests$group1)]
-  medians$q <- if_else(is.na(q), 'BH q', sub('e-0*', 'e−', sprintf('%.1e', q)))
-  # Positions in the label strip follow the legend order, independently of the axis scale.
-  medians$x <- xlim[1] + diff(xlim) * c(.17, .50, .83)
-  ggplot(x, aes(value, color = DATASET, linetype = DATASET)) +
-    geom_hline(yintercept = .5, color = '#A9ADB5', linewidth = .3) + stat_ecdf(linewidth = .6) +
-    annotate('rect', xmin = xlim[1], xmax = xlim[2], ymin = 1.055, ymax = 1.47, fill = '#F1F2F4') +
-    geom_text(data = medians, aes(x, 1.36, label = label, color = DATASET), inherit.aes = FALSE,
-      size = 3.0, fontface = 'bold', family = 'Liberation Sans') +
-    geom_text(data = medians, aes(x, 1.18, label = q, color = DATASET),
-      inherit.aes = FALSE, size = 2.35, family = 'Liberation Sans') +
+  stopifnot(identical(as.character(x$DATASET), names(feature_colors)))
+  x$row <- 3:1
+  x$label <- sprintf('%.*f', digits, x$median * multiplier)
+  q <- tests$p.BH[match(x$DATASET, tests$group1)]
+  x$q <- if_else(is.na(q), '—', sub('e-0*', 'e−', sprintf('%.1e', q)))
+  labels <- paste0(c('Background', 'Decreased', 'Increased'), '\nn = ', scales::comma(x$n))
+  columns <- max(breaks) + diff(range(breaks)) * c(.30, .88)
+  stopifnot(all(x$q25 * multiplier >= min(breaks)), all(x$q75 * multiplier <= max(breaks)))
+  ggplot(x, aes(y = row, color = DATASET)) +
+    annotate('rect', xmin = min(breaks), xmax = max(breaks), ymin = .5, ymax = 3.5, fill = '#F3F4F6') +
+    annotate('segment', x = x$median[1]*multiplier, xend = x$median[1]*multiplier,
+      y = .5, yend = 3.5, color = '#868A91', linewidth = .32, linetype = 'dotted') +
+    geom_segment(aes(x = q25 * multiplier, xend = q75 * multiplier, yend = row), linewidth = .85) +
+    geom_point(aes(x = median * multiplier), size = 2.2, shape = 21, fill = 'white', stroke = .8) +
+    annotate('text', x = columns, y = 3.8, label = c('Median', 'BH q'), size = 2.5, fontface = 'bold') +
+    geom_text(aes(x = columns[1], label = label), size = 2.8, fontface = 'bold') +
+    geom_text(aes(x = columns[2], label = q), size = 2.5) +
     scale_color_manual(values = feature_colors, guide = 'none') +
-    scale_linetype_manual(values = feature_lines, guide = 'none') + scale_x_continuous(breaks = breaks) +
-    scale_y_continuous(breaks = c(0, .5, 1), labels = scales::label_percent()) +
-    coord_cartesian(xlim = xlim, ylim = c(-.025, 1.49), expand = FALSE) +
-    labs(title = title, x = axis, y = 'Events at or below') +
-    theme(panel.border = element_blank(), panel.grid.major.y = element_blank(),
-      axis.title.x = element_text(size = 7.5), axis.title.y = element_text(size = 7.3),
-      axis.text = element_text(size = 7.5), plot.title = element_text(size = 8.6, margin = margin(b = 3)),
-      plot.margin = margin(2, 6, 4, 7))
+    scale_x_continuous(breaks = breaks, limits = c(min(breaks), max(breaks) + diff(range(breaks))*1.16),
+      expand = expansion(mult = c(.025, 0))) +
+    scale_y_continuous(breaks = x$row, labels = labels, limits = c(.5, 4), expand = expansion()) +
+    labs(title = title, x = NULL, y = NULL) +
+    theme(panel.border = element_blank(), panel.grid.major.y = element_blank(), axis.ticks.y = element_blank(),
+      axis.text.y = element_text(size = 7, lineheight = .95), plot.title.position = 'plot',
+      plot.title = element_text(size = 8.6, margin = margin(b = 2)), plot.margin = margin(6, 6, 4, 7))
 }
 
 splice_context <- function(cassette) {
@@ -478,31 +509,25 @@ splice_context <- function(cassette) {
 feature_pair <- function(title, cassette, first, second) {
   p <- wrap_plots(splice_context(cassette), first, second, ncol = 1, heights = c(.30, 1, 1)) +
     plot_annotation(title = title, theme = publication_theme() +
-      theme(plot.title = element_text(size = 10, margin = margin(t = 9, b = 2)), plot.margin = margin(6, 7, 2, 7)))
+      theme(plot.title = element_text(size = 10, margin = margin(t = 9, b = 2)), plot.margin = margin(6, 1, 2, 2)))
   wrap_elements(full = p)
 }
 p_ex_features <- feature_pair('Cassette exon inclusion', TRUE,
-  feature_plot('UPINTRON_MEDIANLENGTH', 'Upstream flank', 'Intron length (kb)',
-    .001, 2, c(0, 10), seq(0, 10, 2)),
-  feature_plot('DOINTRON_MEDIANLENGTH', 'Downstream flank', 'Intron length (kb)',
-    .001, 2, c(0, 10), seq(0, 10, 2)))
+  feature_plot('UPINTRON_MEDIANLENGTH', 'Upstream intron length (kb)', .001, 2, seq(0, 8, 2)),
+  feature_plot('DOINTRON_MEDIANLENGTH', 'Downstream intron length (kb)', .001, 2, seq(0, 8, 2)))
 p_ir_features <- feature_pair('Intron retention', FALSE,
-  feature_plot('MAXENTSCR_HSAMODEL_5SS', '5′ splice-site score', 'MaxEnt score',
-    1, 2, c(-5, 12), c(-5, 0, 5, 10)),
-  feature_plot('UPEXON_GCC', 'Upstream-exon GC', 'GC (%)',
-    100, 1, c(20, 85), seq(20, 80, 20)))
-feature_key <- data.frame(group = names(feature_colors), position = c(.035, .35, .67),
-  label = c('Background', '↓ Decreased use', '↑ Increased use'))
-p_feature_key <- ggplot(feature_key, aes(color = group)) +
-  geom_segment(aes(x = position, xend = position + .048, y = .5, yend = .5, linetype = group), linewidth = .62) +
-  geom_text(aes(x = position + .062, y = .5, label = label), size = 2.8, hjust = 0) +
-  scale_color_manual(values = feature_colors, guide = 'none') +
-  scale_linetype_manual(values = feature_lines, guide = 'none') +
+  feature_plot('MAXENTSCR_HSAMODEL_5SS', '5′ splice site · Maximum entropy score', 1, 2, seq(5, 11, 2)),
+  feature_plot('UPEXON_GCC', 'Upstream-exon GC (%)', 100, 1, seq(40, 60, 5)))
+p_feature_key <- ggplot() +
+  annotate('segment', x = .02, xend = .10, y = .5, yend = .5, linewidth = .85, color = feature_colors[1]) +
+  annotate('point', x = .06, y = .5, shape = 21, fill = 'white', size = 2.2, stroke = .8, color = feature_colors[1]) +
+  annotate('text', x = c(.12, .53, .78), y = .5, hjust = 0, size = 2.8, color = feature_colors,
+    label = c('Median and middle 50%', '↓ Decreased use', '↑ Increased use')) +
   coord_cartesian(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) + theme_void() +
   theme(plot.margin = margin(0, 7, 0, 7))
 save_figure(wrap_plots(p_ex_features, rbp_heatmap('spire', 'EX'), p_ir_features, rbp_heatmap('spire', 'IR'),
   wrap_elements(full = p_feature_key, ignore_tag = TRUE), guide_area(),
-  design = 'ABB\nCDD\nEEF', widths = c(.37, .34, .29), heights = c(122, 94, 8), guides = 'collect'),
+  design = 'ABB\nCDD\nEEF', widths = c(.43, .28, .29), heights = c(122, 94, 8), guides = 'collect'),
   'SPIRE_Figure_2', 'Splicing features and regional motifs of cassette exons and retained introns', 238)
 save_figure(polish(pca_plot('Expression_PCA', ''), 'Expression PCA') +
   polish(pca_plot('Splicing_PCA', ''), 'Splicing PCA') + psi_heatmap('spire') +

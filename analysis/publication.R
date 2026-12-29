@@ -177,6 +177,19 @@ stopifnot(!anyDuplicated(exonic_depth[, c('GENE', 'interval', 'sample')]),
   all(is.finite(exonic_depth$depth_per_million) & exonic_depth$depth_per_million >= 0))
 export(exonic_depth, 'S1_target_exonic_depth')
 
+# Merged interval numbers are not transcript exon numbers, especially for Spire1.
+target_dge <- tab('spire_review', 'Target_gene_DGE') %>% filter(gene_name %in% target_genes)
+export(target_dge, 'S1_Target_gene_DGE')
+reference_exons <- fread(cmd = "gzip -dc data/reference/gencode.vM10.annotation.gtf.gz | grep -E 'gene_name \"Spire[12]\";'",
+  sep = '\t', header = FALSE, quote = '') %>%
+  filter(V3 == 'exon') %>%
+  transmute(chrom = V1, start = V4, end = V5, strand = V7,
+    transcript = sub('.*transcript_id "([^"]+)".*', '\\1', V9),
+    isoform = sub('.*transcript_name "([^"]+)".*', '\\1', V9),
+    exon = as.integer(sub('.*exon_number ([0-9]+);.*', '\\1', V9))) %>%
+  inner_join(transmute(target_dge, GENE = gene_name, transcript = paste(transcript_id, transcript_version, sep = '.')),
+    by = 'transcript', relationship = 'many-to-one')
+
 export(robust[, c('GENE', 'EVENT', 'event_type', 'deltapsi', 'direction', 'raw_delta_pp', 'loo_min_pp', 'loo_max_pp', 'loo_same_direction')],
   'SPIRE_sensitivity', 'source_data')
 thresholds <- expand.grid(FPR = c(.01, .025, .05), delta_pp = c(10, 15, 20))
@@ -208,8 +221,6 @@ export(bind_rows(ledger, data.frame(family = 'SPIRE matched-host Matt sensitivit
   correction = 'BH across all matched sign tests in the feature review',
   notes = 'One median difference per eligible gene, feature and direction')), 'S1_inference_families')
 export(figures, 'figure_manifest')
-target_dge <- tab('spire_review', 'Target_gene_DGE')
-export(target_dge[target_dge$gene_name == 'Spire2', ], 'S1_Target_gene_DGE')
 for (name in c('sample_correspondence', 'Expression_PCA_features'))
   export(tab('spire_review', name), paste0('S1_', name))
 export(norm, 'S2_normalized_counts')
@@ -271,7 +282,7 @@ writeLines(c('# Supplementary tables and source data', '',
   '- Primary S8 regional-presence `pvalue` is an exact Fisher/hypergeometric tail; `q_BH` covers all 5278 tests per study. `positive/n` and `background_positive/background_n` are motif-positive/total event counts. `log2_OR` adds 0.5 only for display; tests use integer counts. Native rMAPS3 minimum-window `pvalue` fields supply the heatmaps; their raw P values are distinct from exact regional-presence tests.',
   '- GO `odds_ratio`, `CI_low/CI_high` are conditional odds ratios and pointwise two-sided 95% exact intervals; they are not simultaneous FDR intervals. S6_GO_list_screen gives q_BH within each list and q_screen across every term and list. S6_GO_list_membership links Entrez IDs to input symbols and list definitions. S6_GO_list_summary gives the leading nominal term per list, its counts and both adjusted values.',
   '- GC profiles: `mean_GC` is percent GC; `se` is event-level standard error; `n` counts available events per bin. `position` is the bin center on a separate 0–1 scale within each region. IR `layout=coarse` has 30 bins; original fine IR summaries have 88 bins. Difference files subtract the matching background bin and combine SEs in quadrature.',
-  '- Figure S3 uses `S1_target_exonic_depth` for aligned-base depth and `S1_target_exon_support` for VAST-TOOLS corrected junction support before the all-sample N10 filter. Depth is normalized per million uniquely mapped reads and the table includes raw aligned bases and interval coordinates.',
+  '- Figure 1B `SPIRE_reference_exon_depth` gives the reference transcript, exon number and matching interval in Figure S3A for each animal. Figure S3 uses `S1_target_exonic_depth` for aligned-base depth and `S1_target_exon_support` for VAST-TOOLS corrected junction support before the all-sample N10 filter. Depth is normalized per million uniquely mapped reads and the table includes raw aligned bases and interval coordinates.',
   '- `SPIRE_feature_reference_comparison` retains median and quartile estimates across the same eligible genes under each reference. Length differences are in kb and GC differences are in percentage points.',
   '- `centered_PSI`: within-event median-centered PSI; `centered`: within-gene mean-centered VST. Plot saturation does not alter exported values.', ''), file.path(out, 'text/TABLES.md'))
 writeLines(capture.output(sessionInfo()), file.path(out, 'sessionInfo.txt'))
